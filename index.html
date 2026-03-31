@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ketumpatan Raya - Google Sheets Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/Draggable.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Lexend:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Lexend', sans-serif;
+            overflow: hidden;
+            background: #f0fdf4;
+            user-select: none;
+        }
+        .font-fredoka { font-family: 'Fredoka One', cursive; }
+        
+        .game-container {
+            height: 100vh;
+            width: 100vw;
+            position: relative;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F2F1 100%);
+            overflow: hidden;
+        }
+
+        .kampung-bg {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 300px;
+            background: url('https://www.transparenttextures.com/patterns/natural-paper.png');
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .object-kuih {
+            position: absolute;
+            cursor: grab;
+            touch-action: none;
+            z-index: 50;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.1));
+        }
+
+        .basket {
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 20;
+        }
+
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #10b981; border-radius: 10px; }
+
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        .success-flash {
+            animation: flash 0.3s ease-out;
+        }
+
+        @keyframes flash {
+            0% { background-color: rgba(16, 185, 129, 0.2); }
+            100% { background-color: transparent; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="game-container">
+        
+        <!-- Notifikasi Status -->
+        <div id="status-toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[300] bg-emerald-600 text-white px-6 py-3 rounded-full shadow-2xl font-bold text-sm">
+            ✅ Markah Disimpan ke Google Sheets!
+        </div>
+
+        <!-- Skrin Mula -->
+        <div id="start-screen" class="absolute inset-0 z-[100] bg-emerald-900/95 flex items-center justify-center p-4 text-center">
+            <div class="bg-white rounded-3xl p-8 max-w-2xl w-full shadow-2xl">
+                <h1 class="text-4xl font-fredoka text-emerald-600 mb-4">Ketumpatan Raya 🌙</h1>
+                
+                <div class="bg-emerald-50 p-5 rounded-2xl mb-6 text-left border-2 border-emerald-100">
+                    <h2 class="font-bold text-emerald-800 text-lg mb-1 italic">Nota Sains Tingkatan 1:</h2>
+                    <p class="text-gray-700 leading-relaxed text-xs">
+                        Ketumpatan ialah jisim per unit isi padu sesuatu bahan. Bahan yang <b>kurang tumpat</b> akan terapung, manakala bahan yang <b>lebih tumpat</b> akan tenggelam dalam air.
+                    </p>
+                </div>
+                
+                <div class="flex flex-col md:flex-row gap-3 mb-4">
+                    <input type="text" id="player-name" placeholder="Nama Penuh Murid" class="flex-1 p-4 rounded-xl border-2 border-emerald-100 outline-none focus:border-emerald-500 transition-all text-sm">
+                    <input type="text" id="player-class" placeholder="Kelas" class="w-full md:w-32 p-4 rounded-xl border-2 border-emerald-100 outline-none focus:border-emerald-500 transition-all text-sm">
+                </div>
+
+                <div class="flex flex-col gap-3">
+                    <button onclick="startGame()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-4 rounded-xl text-xl shadow-lg transform active:scale-95 transition-all">
+                        Mula Bermain! 🎮
+                    </button>
+                    <button onclick="showGlobalLeaderboard()" class="w-full bg-white border-2 border-emerald-500 text-emerald-600 font-bold py-3 rounded-xl transition-all hover:bg-emerald-50">
+                        🏆 Lihat Papan Mata
+                    </button>
+                </div>
+                <p class="mt-4 text-[10px] text-gray-400 italic">Leaderboard dikuasakan oleh Google Sheets</p>
+            </div>
+        </div>
+
+        <!-- Papan Mata Overlay -->
+        <div id="leaderboard-overlay" class="hidden absolute inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl flex flex-col max-h-[85vh]">
+                <div class="flex justify-between items-center mb-4 border-b pb-3">
+                    <h2 class="text-2xl font-fredoka text-emerald-600">Papan Mata Global</h2>
+                    <button onclick="closeLeaderboard()" class="text-gray-400 hover:text-red-500 text-2xl font-bold">&times;</button>
+                </div>
+                
+                <div class="flex text-[10px] uppercase font-bold text-gray-400 px-4 mb-2">
+                    <span class="w-12">No</span>
+                    <span class="flex-1">Nama Murid</span>
+                    <span class="w-20 text-center">Kelas</span>
+                    <span class="w-20 text-right">Markah</span>
+                </div>
+
+                <div id="leaderboard-content" class="custom-scroll overflow-y-auto space-y-1 flex-1 pr-1">
+                    <!-- Data dimasukkan via JS -->
+                </div>
+                
+                <div class="mt-4 flex justify-center">
+                    <button onclick="closeLeaderboard()" class="bg-gray-100 px-6 py-2 rounded-full text-sm font-bold text-gray-600 hover:bg-gray-200">Tutup</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Statistik Atas -->
+        <div class="absolute top-0 left-0 w-full p-4 flex justify-between items-start z-40">
+            <div class="flex gap-2">
+                <div class="bg-white/90 backdrop-blur px-4 py-2 rounded-2xl shadow-sm border-b-4 border-emerald-500">
+                    <span class="text-gray-400 text-[10px] block uppercase font-bold">Skor</span>
+                    <span id="score-val" class="text-xl font-fredoka text-emerald-600 leading-none">0</span>
+                </div>
+                <div class="bg-white/90 backdrop-blur px-4 py-2 rounded-2xl shadow-sm border-b-4 border-orange-500">
+                    <span class="text-gray-400 text-[10px] block uppercase font-bold">Kombo</span>
+                    <span id="combo-val" class="text-xl font-fredoka text-orange-500 leading-none">x1</span>
+                </div>
+            </div>
+            
+            <div class="flex flex-col items-center">
+                <div id="timer" class="bg-white/95 px-6 py-1 rounded-full shadow-md font-fredoka text-xl text-red-500 mb-1">
+                    04:00
+                </div>
+                <div class="flex gap-1" id="hearts-container"></div>
+            </div>
+        </div>
+
+        <!-- Bakul (Hanya Label Kurang/Lebih Tumpat) -->
+        <div class="absolute bottom-12 left-0 w-full flex justify-around px-4 gap-4 pointer-events-none z-20">
+            <div id="basket-low" class="basket pointer-events-auto bg-blue-50/90 border-4 border-blue-400 rounded-3xl p-4 w-full max-w-[280px] h-20 flex flex-col items-center justify-center shadow-lg text-center">
+                <h3 class="font-fredoka text-blue-600 text-lg uppercase leading-tight">Kurang Tumpat</h3>
+            </div>
+            <div id="basket-high" class="basket pointer-events-auto bg-amber-50/90 border-4 border-amber-600 rounded-3xl p-4 w-full max-w-[280px] h-20 flex flex-col items-center justify-center shadow-lg text-center">
+                <h3 class="font-fredoka text-amber-800 text-lg uppercase leading-tight">Lebih Tumpat</h3>
+            </div>
+        </div>
+
+        <div id="game-canvas" class="absolute inset-0"></div>
+
+        <!-- Skrin Keputusan -->
+        <div id="result-screen" class="hidden absolute inset-0 z-[150] bg-emerald-900/95 flex items-center justify-center p-4">
+            <div class="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl text-center">
+                <h2 class="text-3xl font-fredoka text-emerald-600 mb-2">Tamat Permainan</h2>
+                <div class="bg-emerald-50 rounded-2xl p-6 mb-6 border-2 border-emerald-100">
+                    <p class="text-xs text-emerald-600 font-bold uppercase tracking-widest">Markah Akhir</p>
+                    <div id="final-score" class="text-6xl font-fredoka text-emerald-700 my-2">0</div>
+                    <p id="final-info" class="text-sm text-gray-600 font-medium"></p>
+                    <p id="save-status" class="text-[10px] text-emerald-500 mt-2 italic">Menyimpan markah...</p>
+                </div>
+                <div class="flex flex-col gap-3">
+                    <button onclick="showGlobalLeaderboard()" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 rounded-xl shadow-md transition-all">
+                        🏆 Lihat Senarai Skor
+                    </button>
+                    <button onclick="location.reload()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 rounded-xl transition-all">
+                        Main Semula 🔄
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <audio id="bg-music" loop><source src="https://cdn.pixabay.com/audio/2022/03/10/audio_c8c8a73467.mp3" type="audio/mpeg"></audio>
+        <audio id="sfx-correct"><source src="https://assets.mixkit.co/active_storage/sfx/2000/2000-preview.mp3" type="audio/mpeg"></audio>
+        <audio id="sfx-wrong"><source src="https://assets.mixkit.co/active_storage/sfx/2003/2003-preview.mp3" type="audio/mpeg"></audio>
+
+        <div class="kampung-bg"></div>
+    </div>
+
+    <script>
+        // === KONFIGURASI SHEETDB (GANTIKAN URL INI) ===
+        // Langkah: Buka sheetdb.io -> Create API -> Paste link Google Sheet anda.
+        const sheetdbUrl = "MASUKKAN_API_URL_SHEETDB_ANDA"; 
+
+        const state = {
+            score: 0,
+            lives: 5,
+            combo: 0,
+            isPlaying: false,
+            timeRemaining: 240, 
+            playerName: "Murid",
+            playerClass: "-",
+            difficulty: 1,
+            materials: [
+                { name: "Ais", type: "low", img: "🧊" },
+                { name: "Gabus", type: "low", img: "🧴" },
+                { name: "Kayu Balak", type: "low", img: "🪵" },
+                { name: "Minyak", type: "low", img: "🫗" },
+                { name: "Belon", type: "low", img: "🎈" },
+                { name: "Span", type: "low", img: "🧽" },
+                { name: "Lilin", type: "low", img: "🕯️" },
+                { name: "Besi", type: "high", img: "🔩" },
+                { name: "Kaca", type: "high", img: "🍷" },
+                { name: "Emas", type: "high", img: "👑" },
+                { name: "Batu", type: "high", img: "🪨" },
+                { name: "Duit Syiling", type: "high", img: "🪙" },
+                { name: "Pasir", type: "high", img: "⏳" }
+            ]
+        };
+
+        window.startGame = () => {
+            const n = document.getElementById('player-name').value;
+            const c = document.getElementById('player-class').value;
+            if (n.trim()) state.playerName = n;
+            if (c.trim()) state.playerClass = c;
+            
+            const music = document.getElementById('bg-music');
+            music.volume = 0.2;
+            music.play().catch(e => {});
+
+            gsap.to('#start-screen', { opacity: 0, duration: 0.5, onComplete: () => {
+                document.getElementById('start-screen').classList.add('hidden');
+                state.isPlaying = true;
+                updateHearts();
+                startTimers();
+                spawnObject();
+            }});
+        };
+
+        window.showGlobalLeaderboard = async () => {
+            document.getElementById('leaderboard-overlay').classList.remove('hidden');
+            const content = document.getElementById('leaderboard-content');
+            content.innerHTML = '<div class="text-center py-10 text-gray-400 italic">Memuatkan data dari Google Sheets...</div>';
+            
+            try {
+                if (sheetdbUrl.includes("MASUKKAN")) {
+                    loadLocalLeaderboard();
+                    return;
+                }
+
+                const response = await fetch(sheetdbUrl);
+                const data = await response.json();
+                
+                const sortedData = data.sort((a, b) => parseInt(b.score) - parseInt(a.score)).slice(0, 20);
+                renderLeaderboard(sortedData);
+            } catch (err) {
+                content.innerHTML = '<div class="text-center py-10 text-red-400 text-sm italic">Gagal memuatkan data. Sila periksa sambungan internet.</div>';
+            }
+        };
+
+        const loadLocalLeaderboard = () => {
+            const local = JSON.parse(localStorage.getItem('raya_scores') || '[]');
+            const sorted = local.sort((a,b) => b.score - a.score).slice(0, 20);
+            renderLeaderboard(sorted, true);
+        };
+
+        const renderLeaderboard = (data, isLocal = false) => {
+            const content = document.getElementById('leaderboard-content');
+            content.innerHTML = '';
+            
+            if (data.length === 0) {
+                content.innerHTML = '<div class="text-center py-10 text-gray-400 italic">Tiada rekod markah ditemui.</div>';
+                return;
+            }
+
+            data.forEach((d, i) => {
+                const rank = i + 1;
+                const row = document.createElement('div');
+                row.className = `flex items-center px-4 py-3 rounded-xl border border-gray-100 shadow-sm mb-1 ${rank <= 3 ? 'bg-emerald-50/50 border-emerald-100' : 'bg-white'}`;
+                row.innerHTML = `
+                    <div class="w-12 font-bold ${rank <= 3 ? 'text-emerald-600' : 'text-gray-400'} text-xs">#${rank}</div>
+                    <div class="flex-1 font-semibold text-gray-700 text-sm truncate pr-2">${d.name}</div>
+                    <div class="w-20 text-center text-[10px] font-bold text-gray-400 uppercase tracking-tighter">${d.class || '-'}</div>
+                    <div class="w-20 text-right font-fredoka text-emerald-600 text-base">${d.score}</div>
+                `;
+                content.appendChild(row);
+            });
+
+            if(isLocal) {
+                const notice = document.createElement('p');
+                notice.className = "text-[9px] text-center text-gray-400 mt-2 italic";
+                notice.innerText = "(Memaparkan data lokal - API URL tidak dikesan)";
+                content.appendChild(notice);
+            }
+        };
+
+        window.closeLeaderboard = () => {
+            document.getElementById('leaderboard-overlay').classList.add('hidden');
+        };
+
+        const updateHearts = () => {
+            const container = document.getElementById('hearts-container');
+            container.innerHTML = '';
+            for(let i=0; i<5; i++) {
+                const h = document.createElement('span');
+                h.innerHTML = i < state.lives ? '❤️' : '🖤';
+                h.className = 'text-xl filter drop-shadow-sm';
+                container.appendChild(h);
+            }
+        };
+
+        const startTimers = () => {
+            const timerInterval = setInterval(() => {
+                if (!state.isPlaying) { clearInterval(timerInterval); return; }
+                state.timeRemaining--;
+                const mins = Math.floor(state.timeRemaining / 60);
+                const secs = state.timeRemaining % 60;
+                document.getElementById('timer').innerText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+                if (state.timeRemaining <= 0) endGame();
+            }, 1000);
+        };
+
+        const spawnObject = () => {
+            if (!state.isPlaying) return;
+
+            const mat = state.materials[Math.floor(Math.random() * state.materials.length)];
+            const obj = document.createElement('div');
+            obj.className = 'object-kuih bg-white px-3 py-2 rounded-2xl shadow-xl border-2 border-emerald-100 flex flex-col items-center min-w-[110px]';
+            obj.innerHTML = `<span class="text-3xl">${mat.img}</span><span class="text-[10px] font-bold mt-1 uppercase text-emerald-900">${mat.name}</span>`;
+            
+            const startX = Math.random() * (window.innerWidth - 150) + 25;
+            document.getElementById('game-canvas').appendChild(obj);
+            gsap.set(obj, { x: startX, y: -120 });
+
+            const fallDur = Math.max(1.8, 5.0 - (state.difficulty * 0.35));
+            const fallAnim = gsap.to(obj, { 
+                y: window.innerHeight + 150, 
+                duration: fallDur, 
+                ease: "none",
+                onComplete: () => { if (obj.parentNode) { loseLife(); obj.remove(); } }
+            });
+
+            Draggable.create(obj, {
+                type: "x,y",
+                onDragStart: function() { fallAnim.pause(); gsap.to(obj, {scale: 1.1, rotation: 5}); },
+                onDragEnd: function() {
+                    let hit = false;
+                    if (this.hitTest('#basket-low')) { handleDrop(mat.type === 'low', obj, '#basket-low'); hit = true; }
+                    else if (this.hitTest('#basket-high')) { handleDrop(mat.type === 'high', obj, '#basket-high'); hit = true; }
+                    if (!hit) { fallAnim.resume(); gsap.to(obj, {scale: 1, rotation: 0}); }
+                }
+            });
+
+            setTimeout(spawnObject, Math.max(1000, 2800 - (state.difficulty * 220)));
+        };
+
+        const handleDrop = (isCorrect, el, basketId) => {
+            if (isCorrect) {
+                state.score += (10 * (state.combo + 1));
+                state.combo++;
+                if (state.combo % 5 === 0) state.difficulty++;
+                document.getElementById('score-val').innerText = state.score;
+                document.getElementById('combo-val').innerText = `x${state.combo + 1}`;
+                
+                const basket = document.querySelector(basketId);
+                basket.classList.add('success-flash');
+                gsap.to(basketId, { scale: 1.05, duration: 0.1, yoyo: true, repeat: 1 });
+                setTimeout(() => basket.classList.remove('success-flash'), 300);
+                
+                playSound('sfx-correct');
+                el.remove();
+            } else {
+                state.combo = 0;
+                document.getElementById('combo-val').innerText = 'x1';
+                playSound('sfx-wrong');
+                loseLife();
+                
+                const basket = document.querySelector(basketId);
+                basket.classList.add('shake');
+                setTimeout(() => basket.classList.remove('shake'), 500);
+                
+                gsap.to(el, { opacity: 0, scale: 0, duration: 0.3, onComplete: () => el.remove() });
+            }
+        };
+
+        const playSound = (id) => {
+            const s = document.getElementById(id);
+            s.currentTime = 0;
+            s.play().catch(e => {});
+        };
+
+        const loseLife = () => {
+            state.lives--;
+            updateHearts();
+            if (state.lives <= 0) endGame();
+        };
+
+        const endGame = async () => {
+            state.isPlaying = false;
+            document.getElementById('result-screen').classList.remove('hidden');
+            document.getElementById('final-score').innerText = state.score;
+            document.getElementById('final-info').innerText = `${state.playerName} (${state.playerClass})`;
+            
+            const scoreData = { 
+                data: [{
+                    name: state.playerName, 
+                    class: state.playerClass, 
+                    score: state.score, 
+                    timestamp: new Date().toLocaleString()
+                }]
+            };
+
+            try {
+                if (sheetdbUrl.includes("MASUKKAN")) {
+                    document.getElementById('save-status').innerText = "⚠️ Simpanan lokal sahaja.";
+                    saveLocal(scoreData.data[0]);
+                    return;
+                }
+
+                const response = await fetch(sheetdbUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(scoreData)
+                });
+
+                if (response.ok) {
+                    document.getElementById('save-status').innerText = "✅ Markah disimpan ke Google Sheets!";
+                    showToast();
+                } else {
+                    throw new Error("Gagal");
+                }
+            } catch (e) {
+                document.getElementById('save-status').innerText = "⚠️ Simpanan lokal (Offline).";
+                saveLocal(scoreData.data[0]);
+            }
+        };
+
+        const saveLocal = (data) => {
+            const existing = JSON.parse(localStorage.getItem('raya_scores') || '[]');
+            existing.push(data);
+            localStorage.setItem('raya_scores', JSON.stringify(existing));
+        };
+
+        const showToast = () => {
+            const t = document.getElementById('status-toast');
+            t.classList.remove('hidden');
+            setTimeout(() => t.classList.add('hidden'), 3000);
+        };
+    </script>
+</body>
+</html>
